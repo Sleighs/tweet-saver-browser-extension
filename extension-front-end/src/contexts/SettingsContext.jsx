@@ -17,6 +17,7 @@ const DEFAULT_SETTINGS = {
   saveIconStyle: 'cloud',
   saveIconPosition: 'bottom',
   showStorageIndicator: false,
+  showScrollCounter: false,
   lastSaved: Date.now(),
 
   maxTweets: 1000,

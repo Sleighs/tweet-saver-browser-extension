@@ -15,6 +15,7 @@ const GeneralSettings = () => {
   const [saveIconStyle, setSaveIconStyle] = useState(settings?.saveIconStyle ?? 'cloud');
   const [saveIconPosition, setSaveIconPosition] = useState(settings?.saveIconPosition ?? 'bottom');
   const [showStorageIndicator, setShowStorageIndicator] = useState(settings?.showStorageIndicator ?? false);
+  const [showScrollCounter, setShowScrollCounter] = useState(settings?.showScrollCounter ?? false);
 
   useEffect(() => {
     if (settings) {
@@ -26,6 +27,7 @@ const GeneralSettings = () => {
       if (settings.saveIconStyle !== saveIconStyle) setSaveIconStyle(settings.saveIconStyle ?? 'cloud');
       if (settings.saveIconPosition !== saveIconPosition) setSaveIconPosition(settings.saveIconPosition ?? 'bottom');
       if (settings.showStorageIndicator !== showStorageIndicator) setShowStorageIndicator(settings.showStorageIndicator ?? false);
+      if (settings.showScrollCounter !== showScrollCounter) setShowScrollCounter(settings.showScrollCounter ?? false);
     }
   }, [settings]);
 
@@ -112,6 +114,12 @@ const GeneralSettings = () => {
     const value = e.target.checked;
     setShowStorageIndicator(value);
     handleSettingChange('showStorageIndicator', value);
+  };
+
+  const handleShowScrollCounterChange = (e) => {
+    const value = e.target.checked;
+    setShowScrollCounter(value);
+    handleSettingChange('showScrollCounter', value);
   };
 
   if (!settings) {
@@ -228,6 +236,20 @@ const GeneralSettings = () => {
           Show storage location indicator on saved posts local or online/sync
         </p>
       </div> */}
+
+      <div className="setting-group">
+        <label className="setting-label">
+          <span>Show Scroll Counter</span>
+          <input
+            type="checkbox"
+            checked={showScrollCounter}
+            onChange={handleShowScrollCounterChange}
+          />
+        </label>
+        <p className="setting-description">
+          Display a counter showing how many posts you've scrolled past on the page
+        </p>
+      </div>
     </div>
   );
 };

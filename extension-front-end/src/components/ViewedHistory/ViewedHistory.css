@@ -18,9 +18,22 @@
   margin: 0;
 }
 
+.viewed-history-stats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
 .viewed-history-count {
   font-size: 14px;
   color: var(--text-secondary, #536471);
+}
+
+.viewed-history-scroll-count {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--primary-color, #1d9bf0);
 }
 
 .viewed-history-list {
@@ -121,6 +134,10 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
+  }
+
+  .viewed-history-stats {
+    align-items: flex-start;
   }
 
   .viewed-history-item {

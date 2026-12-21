@@ -3,6 +3,7 @@ import './ViewedHistory.css';
 
 const ViewedHistory = () => {
   const [viewedPosts, setViewedPosts] = useState([]);
+  const [scrollCount, setScrollCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -16,13 +17,23 @@ const ViewedHistory = () => {
         const tab = response[0];
         
         if (tab) {
-          const posts = await chrome.tabs.sendMessage(tab.id, { 
-            method: 'getRecentViewedPosts',
-            limit: 50
-          });
+          // Get both viewed posts and scroll count
+          const [posts, scrollData] = await Promise.all([
+            chrome.tabs.sendMessage(tab.id, { 
+              method: 'getRecentViewedPosts',
+              limit: 50
+            }).catch(() => []),
+            chrome.tabs.sendMessage(tab.id, { 
+              method: 'getScrollCount'
+            }).catch(() => ({ scrollCount: 0 }))
+          ]);
           
           if (posts) {
             setViewedPosts(posts);
+          }
+          
+          if (scrollData && scrollData.scrollCount !== undefined) {
+            setScrollCount(scrollData.scrollCount);
           }
         }
       } catch (err) {
@@ -64,7 +75,10 @@ const ViewedHistory = () => {
     <div className="viewed-history">
       <div className="viewed-history-header">
         <h2>Recently Viewed Posts</h2>
-        <span className="viewed-history-count">{viewedPosts.length} posts</span>
+        <div className="viewed-history-stats">
+          <span className="viewed-history-count">{viewedPosts.length} posts shown</span>
+          <span className="viewed-history-scroll-count">Total scrolled: {scrollCount.toLocaleString()}</span>
+        </div>
       </div>
       <div className="viewed-history-list">
         {viewedPosts.map((post, index) => (

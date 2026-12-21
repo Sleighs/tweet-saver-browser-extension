@@ -104,6 +104,7 @@ settings = {
   saveIconPosition: 'bottom',
   storageType: 'local',
   saveAllViewedPosts: true,
+  showScrollCounter: false,
 };
 
 const STORAGE_KEYS = {
@@ -114,7 +115,8 @@ const STORAGE_KEYS = {
   LOCALSTORAGE_URLS: 'tweet-saver--urls',
   LOCALSTORAGE_BACKUP: 'tweet-saver--backup',
   VIEWED_POSTS: 'xpostsaver-viewedposts',
-  LOCALSTORAGE_VIEWED_POSTS: 'xpostsaver--viewedposts'
+  LOCALSTORAGE_VIEWED_POSTS: 'xpostsaver--viewedposts',
+  SCROLL_COUNT: 'xpostsaver-scrollcount'
 };
 
 // Add after the STORAGE_KEYS constant
@@ -135,6 +137,7 @@ let recentUrls = [];
 let savedUrls = [];
 let savedTweets = [];
 let viewedTweets = [];
+let scrollCount = 0; // Track total number of posts scrolled
 
 class Tweet {
   constructor(tweet) {
@@ -245,8 +248,8 @@ const getSavedData = async () => {
     // Get data from both chrome storage and localStorage
     const [chromeData, localStorageData] = await Promise.all([
       Promise.all([
-        chrome.storage.local.get(['tweetUrls', 'tweets']),
-        chrome.storage.sync.get(['tweetUrls', 'tweets'])
+        chrome.storage.local.get(['tweetUrls', 'tweets', STORAGE_KEYS.SCROLL_COUNT]),
+        chrome.storage.sync.get(['tweetUrls', 'tweets', STORAGE_KEYS.SCROLL_COUNT])
       ]),
       Promise.resolve({
         tweets: localStorage.getItem('tweet-saver--tweets'),
@@ -268,10 +271,16 @@ const getSavedData = async () => {
     const storageTweets = JSON.parse(localStorageData.tweets || '[]');
     const storageUrls = JSON.parse(localStorageData.urls || '[]');
 
+    // Load scroll count from storage (use the highest value if found in both)
+    const localScrollCount = parseInt(localData[STORAGE_KEYS.SCROLL_COUNT] || '0', 10);
+    const syncScrollCount = parseInt(syncData[STORAGE_KEYS.SCROLL_COUNT] || '0', 10);
+    scrollCount = Math.max(localScrollCount, syncScrollCount, 0);
+
     if (settings?.debugMode) {
       console.log('Raw data from all sources:', {
         chrome: { tweets: chromeTweets.length, urls: chromeUrls.length },
-        localStorage: { tweets: storageTweets.length, urls: storageUrls.length }
+        localStorage: { tweets: storageTweets.length, urls: storageUrls.length },
+        scrollCount
       });
     }
 
@@ -296,6 +305,7 @@ const getSavedData = async () => {
           byStatusId: savedTweets.filter(t => getStatusId(t.url)).length
         },
         urls: savedUrls.length,
+        scrollCount,
         savedTweets
       });
     }
@@ -306,7 +316,7 @@ const getSavedData = async () => {
   } catch (error) {
     if (settings?.debugMode) {
       console.error('Error in getSavedData:', error);
-      console.log('Current state:', { savedTweets, savedUrls });
+      console.log('Current state:', { savedTweets, savedUrls, scrollCount });
     }
   }
 };
@@ -698,7 +708,7 @@ const addSaveButtonsToTweets = () => {
   // Check if extension is enabled
   if (!settings.enableExtension) {
     // Remove all existing buttons if extension is disabled
-    document.querySelectorAll('.tweet-saver--button-container').forEach(container => {
+    document.querySelectorAll('.tweet-saver--button-container, .tweet-saver--open-tweet-button').forEach(container => {
       container.remove();
     });
     return;
@@ -843,10 +853,31 @@ const addSaveButtonsToTweets = () => {
         buttonElement.appendChild(iconElement);
         buttonContainer.appendChild(buttonElement);
 
+        const openTweetButton = document.createElement('a');
+        openTweetButton.classList.add('tweet-saver--open-tweet-button');
+        openTweetButton.href = tweetUrl;
+        openTweetButton.target = '_blank';
+        openTweetButton.rel = 'noopener noreferrer';
+        openTweetButton.title = 'Open Tweet in new tab';
+        openTweetButton.setAttribute('aria-label', 'Open Tweet in new tab');
+        openTweetButton.addEventListener('click', event => event.stopPropagation());
+
+        const openTweetIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        openTweetIcon.setAttribute('viewBox', '0 0 24 24');
+        openTweetIcon.setAttribute('aria-hidden', 'true');
+        openTweetIcon.setAttribute('focusable', 'false');
+        const openTweetIconPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        openTweetIconPath.setAttribute('d', 'M14 3h7v7m0-7-9 9M11 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-5');
+        openTweetIcon.appendChild(openTweetIconPath);
+        openTweetButton.appendChild(openTweetIcon);
+
         // Final check before insertion
         if (!bookmarkButton.parentNode.querySelector('.tweet-saver--button-container')) {
           // Insert button next to bookmark
           bookmarkButton.parentNode.insertBefore(buttonContainer, bookmarkButton.nextSibling);
+        }
+        if (!bookmarkButton.parentNode.querySelector('.tweet-saver--open-tweet-button')) {
+          bookmarkButton.parentNode.insertBefore(openTweetButton, buttonContainer.nextSibling);
         }
       } catch (err) {
         if (settings.debugMode) console.error('Error adding button to tweet:', err);
@@ -1077,7 +1108,8 @@ const initializeOptions = async () => {
       console.log('Initialization complete:', {
         settings,
         savedTweets: savedTweets.length,
-        savedUrls: savedUrls.length
+        savedUrls: savedUrls.length,
+        scrollCount
       });
     }
 
@@ -1087,9 +1119,29 @@ const initializeOptions = async () => {
     // Set up post detection
     setupPostDetection();
 
+    // Create scroll counter if enabled
+    if (settings.showScrollCounter) {
+      // Wait a bit for DOM to be ready
+      setTimeout(() => {
+        createScrollCounter();
+      }, 1500);
+    }
+
     // Set up main observer
     const observer = new MutationObserver(() => {
       addSaveButtonsToTweets();
+      
+      // Check if scroll counter should be recreated (e.g., after navigation)
+      if (settings.showScrollCounter) {
+        const existingCounter = document.getElementById('tweet-saver--scroll-counter');
+        if (!existingCounter) {
+          // Try to create counter if it doesn't exist
+          const sidebar = document.querySelector('[data-testid="sidebarColumn"]');
+          if (sidebar) {
+            createScrollCounter();
+          }
+        }
+      }
     });
 
     // Start observing with a delay to ensure Twitter's UI is loaded
@@ -1217,7 +1269,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           enabled: enableExtension
         });
         if (!value) {
-          document.querySelectorAll('.tweet-saver--button-container').forEach(container => {
+          document.querySelectorAll('.tweet-saver--button-container, .tweet-saver--open-tweet-button').forEach(container => {
             container.remove();
           });
         } else {
@@ -1241,6 +1293,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             updateIconSource(button, value, theme, isSaved);
           }
         });
+        break;
+
+      case 'showScrollCounter':
+        toggleScrollCounter();
         break;
     }
 
@@ -1290,6 +1346,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse([]);
       });
     return true; // Keep the message channel open for async response
+  } else if (message.method === 'getScrollCount') {
+    // Handle request for scroll count
+    sendResponse({ scrollCount });
+    return true; // Keep the message channel open for async response
   }
   
   sendResponse({ success: true });
@@ -1322,6 +1382,100 @@ document.addEventListener('click', (event) => {
 // Add a helper function to check extension context
 const isExtensionContextValid = () => {
   return !!chrome.runtime?.id;
+};
+
+// Function to increment and save scroll count
+const incrementScrollCount = async () => {
+  try {
+    scrollCount++;
+    
+    // Save to chrome.storage.local
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.SCROLL_COUNT]: scrollCount
+    });
+    
+    // Also save to chrome.storage.sync for cross-device sync (optional)
+    await chrome.storage.sync.set({
+      [STORAGE_KEYS.SCROLL_COUNT]: scrollCount
+    });
+    
+    // Update the counter display if it exists
+    updateScrollCounterDisplay();
+    
+    if (settings?.debugMode) {
+      console.log('Scroll count incremented:', scrollCount);
+    }
+  } catch (error) {
+    if (settings?.debugMode) console.error('Error incrementing scroll count:', error);
+  }
+};
+
+// Function to create and manage the scroll counter display
+const createScrollCounter = () => {
+  // Remove existing counter if it exists
+  const existingCounter = document.getElementById('tweet-saver--scroll-counter');
+  if (existingCounter) {
+    existingCounter.remove();
+  }
+
+  // Only create if setting is enabled
+  if (!settings.showScrollCounter) {
+    return;
+  }
+
+  const counter = document.createElement('div');
+  counter.id = 'tweet-saver--scroll-counter';
+  counter.className = 'tweet-saver--scroll-counter';
+  counter.innerHTML = `
+    <span class="tweet-saver--scroll-counter-label">Posts Scrolled:</span>
+    <span class="tweet-saver--scroll-counter-value">${scrollCount.toLocaleString()}</span>
+  `;
+
+  // Try to find the sidebar - Twitter/X uses different selectors
+  const sidebar = document.querySelector('[data-testid="sidebarColumn"]') || 
+                  document.querySelector('aside[role="complementary"]') ||
+                  document.querySelector('nav[aria-label*="Sidebar"]');
+  
+  if (sidebar) {
+    // Insert at the top of sidebar, but after any existing content
+    const firstChild = sidebar.firstElementChild;
+    if (firstChild) {
+      sidebar.insertBefore(counter, firstChild);
+    } else {
+      sidebar.appendChild(counter);
+    }
+  } else {
+    // Fallback: insert as fixed element in top-right corner
+    counter.classList.add('tweet-saver--scroll-counter-fixed');
+    document.body.appendChild(counter);
+  }
+
+  if (settings?.debugMode) {
+    console.log('Scroll counter created', { scrollCount, location: sidebar ? 'sidebar' : 'fixed' });
+  }
+};
+
+// Function to update the scroll counter display
+const updateScrollCounterDisplay = () => {
+  const counter = document.getElementById('tweet-saver--scroll-counter');
+  if (counter) {
+    const valueElement = counter.querySelector('.tweet-saver--scroll-counter-value');
+    if (valueElement) {
+      valueElement.textContent = scrollCount.toLocaleString();
+    }
+  }
+};
+
+// Function to show/hide scroll counter based on settings
+const toggleScrollCounter = () => {
+  if (settings.showScrollCounter) {
+    createScrollCounter();
+  } else {
+    const counter = document.getElementById('tweet-saver--scroll-counter');
+    if (counter) {
+      counter.remove();
+    }
+  }
 };
 
 class ViewedPostsManager {
@@ -1381,8 +1535,26 @@ class ViewedPostsManager {
       const transaction = this.db.transaction([VIEWED_POSTS_CONFIG.STORE_NAME], 'readwrite');
       const store = transaction.objectStore(VIEWED_POSTS_CONFIG.STORE_NAME);
 
-      await store.put(post);
+      // Check if this post was already viewed (to avoid double counting)
+      const existingPost = await new Promise((resolve, reject) => {
+        const request = store.get(statusId);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+
+      // Save the post and wait for the request to complete
+      await new Promise((resolve, reject) => {
+        const request = store.put(post);
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+      });
+
       await this.cleanupIfNeeded();
+
+      // Increment scroll count only if this is a new post
+      if (!existingPost) {
+        await incrementScrollCount();
+      }
 
       if (settings?.debugMode) console.log('Viewed post added:', post);
     } catch (error) {
