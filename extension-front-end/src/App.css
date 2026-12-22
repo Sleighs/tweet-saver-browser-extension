@@ -457,6 +457,7 @@
     justify-content: center;
     gap: 4px;
     width: 100%;
+    flex-wrap: wrap;
   }
 
   .app-header {
@@ -553,13 +554,9 @@
   }
 }
 
-/* Remove focus outline from tabs */
-.app-header-tab:focus {
-  outline: none;
-}
-
 .app-header-tab:focus-visible {
-  outline: none;
+  outline: 2px solid #1d9bf0;
+  outline-offset: -2px;
 }
 
 /* Update options panel width */

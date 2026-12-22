@@ -11,7 +11,7 @@
       "128": "images/icon-128.png"  
     },
     "default_title": "X Post Saver",
-    "default_popup": "dist/index.html"
+    "default_popup": "dist/index.html?popup"
   },
   "icons": {
     "16": "images/icon-16.png",
@@ -56,6 +56,7 @@
       ],
       "js": [
         "scripts/debugLogger.js",
+        "scripts/viewedHistoryTracking.js",
         "scripts/content.js"
       ],
       "css": [

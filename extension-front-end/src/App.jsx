@@ -55,7 +55,7 @@ const AppContent = () => {
   const [savedTweets, setSavedTweets] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [isPopup, setIsPopup] = useState(false);
+  const isPopup = new URLSearchParams(window.location.search).has('popup');
 
   const loadTweets = async () => {
     try {
@@ -99,9 +99,6 @@ const AppContent = () => {
   };
 
   useEffect(() => {
-    // Check if we're in popup mode by checking window dimensions
-    setIsPopup(window.innerWidth < 800);
-    
     const loadData = async () => {
       try {
         setIsLoading(true);

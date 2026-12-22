@@ -28,6 +28,20 @@ body {
   min-height: 100vh;
 }
 
+html.popup {
+  scrollbar-gutter: stable;
+}
+
+.popup body {
+  width: 500px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.popup #root {
+  min-width: 0;
+}
+
 h1 {
   font-size: 3.2em;
   line-height: 1.1;

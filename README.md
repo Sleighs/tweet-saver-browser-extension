@@ -22,6 +22,10 @@ X Post Saver is a browser extension that allows you to easily save X posts for l
 3. Access your saved posts through the extension popup
 4. Manage your saved posts in the dashboard
 
+### View History
+
+The View History tab records posts that become visible while browsing X, locally in this browser (not synced). Open it from any tab, refresh the list, or clear it without deleting saved posts. "Ignore replies" only hides detected replies and is remembered locally. X does not expose a reliable reply flag in the page: detection currently depends on an English "Replying to" label, so some replies may remain visible. Posts without a usable post link cannot be recorded, and existing history from the previous version is imported when you next visit each X or Twitter domain. Visible posts may be recorded again after clearing history.
+
 
 ## Installation
 
@@ -53,6 +57,7 @@ The extension can be configured through the options page:
 
 - Enable/disable the extension
 - Choose icon type
+- Choose whether the save and open-in-new-tab buttons appear only on hover (they remain visible on touch devices)
 - Enable/disable notifications for saving/unsaving posts
 - Delete all saved posts
 - Export saved post data (text or JSON)

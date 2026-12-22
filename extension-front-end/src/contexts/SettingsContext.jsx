@@ -16,6 +16,8 @@ const DEFAULT_SETTINGS = {
   saveTweetMetadata: true,
   saveIconStyle: 'cloud',
   saveIconPosition: 'bottom',
+  saveButtonHoverOnly: false,
+  openButtonHoverOnly: true,
   showStorageIndicator: false,
   showScrollCounter: false,
   lastSaved: Date.now(),

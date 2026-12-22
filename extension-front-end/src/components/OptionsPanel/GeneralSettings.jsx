@@ -37,7 +37,9 @@ const GeneralSettings = () => {
     
     try {
       await updateSetting(key, value);
-      
+
+      if (key === 'saveButtonHoverOnly' || key === 'openButtonHoverOnly') return;
+
       const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
       const activeTab = tabs[0];
       
@@ -207,6 +209,34 @@ const GeneralSettings = () => {
         </label>
         <p className="setting-description">
           Choose the style of the save button icon
+        </p>
+      </div>
+
+      <div className="setting-group">
+        <label className="setting-label">
+          <span>Show Save Button on Hover</span>
+          <input
+            type="checkbox"
+            checked={settings.saveButtonHoverOnly ?? false}
+            onChange={(e) => handleSettingChange('saveButtonHoverOnly', e.target.checked)}
+          />
+        </label>
+        <p className="setting-description">
+          Show the save button only when interacting with a post
+        </p>
+      </div>
+
+      <div className="setting-group">
+        <label className="setting-label">
+          <span>Show Open in New Tab Button on Hover</span>
+          <input
+            type="checkbox"
+            checked={settings.openButtonHoverOnly ?? true}
+            onChange={(e) => handleSettingChange('openButtonHoverOnly', e.target.checked)}
+          />
+        </label>
+        <p className="setting-description">
+          Show the open in new tab button only when interacting with a post
         </p>
       </div>
 

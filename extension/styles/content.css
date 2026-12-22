@@ -24,6 +24,12 @@
       button.style.opacity = '0.4';
 */
 
+article[data-testid="tweet"] .tweet-saver--action-group {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
 .tweet-saver--button-container {
   position: relative;
   display: flex;
@@ -33,7 +39,6 @@
   min-height: 34.75px;
   margin: 0;
   user-select: none;
-  transform: translateY(1px); /* Slight vertical adjustment to align with other buttons */
 }
 
 /* Position-specific styles */
@@ -55,7 +60,7 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease;
   position: relative;
   padding: 0;
   margin: 0;
@@ -71,21 +76,24 @@
   border-radius: 9999px;
   color: rgb(113, 118, 123);
   text-decoration: none;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-article[data-testid="tweet"]:hover .tweet-saver--open-tweet-button,
-article[data-testid="tweet"]:focus-within .tweet-saver--open-tweet-button {
-  opacity: 1;
-  pointer-events: auto;
+article[data-testid="tweet"] .tweet-saver--hover-only {
+  opacity: 0;
+  pointer-events: none;
+}
+
+article[data-testid="tweet"]:hover .tweet-saver--hover-only,
+article[data-testid="tweet"]:focus-within .tweet-saver--hover-only {
+  --tweet-saver-hover-opacity: 1;
+  --tweet-saver-hover-pointer-events: auto;
 }
 
 @media (hover: none) {
-  .tweet-saver--open-tweet-button {
-    opacity: 1;
-    pointer-events: auto;
+  article[data-testid="tweet"] .tweet-saver--hover-only {
+    --tweet-saver-hover-opacity: 1;
+    --tweet-saver-hover-pointer-events: auto;
   }
 }
 

@@ -1,3 +1,7 @@
+import { createHistoryStore } from './viewedHistoryStore.mjs';
+
+const historyStore = createHistoryStore(indexedDB);
+
 let settings = {
   debugMode: false,
 };
@@ -47,6 +51,8 @@ const defaultOptions = {
   saveTweetMetadata: true,
   saveIconStyle: 'cloud',
   saveIconPosition: 'bottom',
+  saveButtonHoverOnly: false,
+  openButtonHoverOnly: true,
   showStorageIndicator: false,
 
   // Storage Settings
@@ -154,6 +160,22 @@ browser.storage.onChanged.addListener((changes, areaName) => {
 
 // Listen for messages from content script
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const methods = {
+    historyList: () => historyStore.list(),
+    historyClear: () => historyStore.clear(),
+    historyWrite: () => historyStore.write([message.post]),
+    historyMigrationNeeded: () => historyStore.needsMigration(message.origin),
+    historyMigrate: () => historyStore.write(message.posts, message.origin)
+  };
+  if (Object.prototype.hasOwnProperty.call(methods, message.method)) {
+    methods[message.method]()
+      .then(result => sendResponse({ ok: true, result }))
+      .catch(error => {
+        console.error('Viewed history operation failed:', error);
+        sendResponse({ ok: false, error: error.message });
+      });
+    return true;
+  }
   if (message.method === 'getStorageData') {
     getDataFromStorage().then(data => sendResponse(data));
     return true;  // Keep the message channel open for async response
@@ -186,6 +208,7 @@ async function updateIcon(forceEnabled) {
 
 // Handle messages from the content script
 browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.method?.startsWith('history')) return false;
   switch (message.method) {
     case 'updateIcon':
     case 'toggleExtension':

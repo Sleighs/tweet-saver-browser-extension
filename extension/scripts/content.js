@@ -102,6 +102,8 @@ settings = {
   saveTweetMetadata: true,
   saveIconStyle: 'cloud',
   saveIconPosition: 'bottom',
+  saveButtonHoverOnly: false,
+  openButtonHoverOnly: true,
   storageType: 'local',
   saveAllViewedPosts: true,
   showScrollCounter: false,
@@ -119,15 +121,6 @@ const STORAGE_KEYS = {
   SCROLL_COUNT: 'xpostsaver-scrollcount'
 };
 
-// Add after the STORAGE_KEYS constant
-const VIEWED_POSTS_CONFIG = {
-  DB_NAME: 'tweet-saver-viewed-posts',
-  STORE_NAME: 'viewed-posts',
-  MAX_ENTRIES: 1000,
-  CLEANUP_THRESHOLD: 800, // Start cleanup when we reach this many entries
-  MAX_AGE_DAYS: 30 // Remove entries older than this
-};
-
 // Get initial page URL
 let url = window.location.href;
 const homepageUrl = "https://x.com/home";
@@ -136,7 +129,6 @@ const homepageUrl = "https://x.com/home";
 let recentUrls = [];
 let savedUrls = [];
 let savedTweets = [];
-let viewedTweets = [];
 let scrollCount = 0; // Track total number of posts scrolled
 
 class Tweet {
@@ -703,6 +695,13 @@ const updateIconSource = (buttonElement, iconStyle, theme, isSaved) => {
   }
 };
 
+const setButtonHoverOnly = (button, enabled) => {
+  button.classList.toggle('tweet-saver--hover-only', enabled);
+  // Keep hover-only buttons hidden even before the stylesheet is applied.
+  button.style.opacity = enabled ? 'var(--tweet-saver-hover-opacity, 0)' : '';
+  button.style.pointerEvents = enabled ? 'var(--tweet-saver-hover-pointer-events, none)' : '';
+};
+
 // Modify the addSaveButtonsToTweets function to remove the detectViewedPost call
 const addSaveButtonsToTweets = () => {
   // Check if extension is enabled
@@ -710,6 +709,9 @@ const addSaveButtonsToTweets = () => {
     // Remove all existing buttons if extension is disabled
     document.querySelectorAll('.tweet-saver--button-container, .tweet-saver--open-tweet-button').forEach(container => {
       container.remove();
+    });
+    document.querySelectorAll('.tweet-saver--action-group').forEach(group => {
+      group.classList.remove('tweet-saver--action-group');
     });
     return;
   }
@@ -767,9 +769,12 @@ const addSaveButtonsToTweets = () => {
         buttonContainer.setAttribute('data-tweet-url', tweetUrl);
 
         // Create button
-        const buttonElement = document.createElement('div');
+        const buttonElement = document.createElement('button');
+        buttonElement.type = 'button';
         buttonElement.classList.add('tweet-saver--save-tweet-button');
+        setButtonHoverOnly(buttonElement, settings.saveButtonHoverOnly);
         buttonElement.title = 'Save Tweet';
+        buttonElement.setAttribute('aria-label', 'Save Tweet');
         
         // Set saved state if applicable
         if (savedUrls.includes(tweetUrl)) {
@@ -855,6 +860,7 @@ const addSaveButtonsToTweets = () => {
 
         const openTweetButton = document.createElement('a');
         openTweetButton.classList.add('tweet-saver--open-tweet-button');
+        setButtonHoverOnly(openTweetButton, settings.openButtonHoverOnly);
         openTweetButton.href = tweetUrl;
         openTweetButton.target = '_blank';
         openTweetButton.rel = 'noopener noreferrer';
@@ -873,6 +879,7 @@ const addSaveButtonsToTweets = () => {
 
         // Final check before insertion
         if (!bookmarkButton.parentNode.querySelector('.tweet-saver--button-container')) {
+          bookmarkButton.parentNode.classList.add('tweet-saver--action-group');
           // Insert button next to bookmark
           bookmarkButton.parentNode.insertBefore(buttonContainer, bookmarkButton.nextSibling);
         }
@@ -1059,8 +1066,9 @@ const initializeOptions = async () => {
     ]);
 
     // Get the settings with the most recent lastSaved timestamp
-    const local = localSettings.settings || { lastSaved: 0 };
-    const sync = syncSettings.settings || { lastSaved: 0 };
+    const parseSettings = value => typeof value === 'string' ? JSON.parse(value) : value;
+    const local = parseSettings(localSettings.settings) || { lastSaved: 0 };
+    const sync = parseSettings(syncSettings.settings) || { lastSaved: 0 };
 
     // Use the most recently saved settings
     const mostRecent = (local.lastSaved || 0) > (sync.lastSaved || 0) ? local : sync;
@@ -1087,6 +1095,26 @@ const initializeOptions = async () => {
     };
   }
 };
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== 'local' || !changes.settings) return;
+
+  try {
+    const value = changes.settings.newValue;
+    const updatedSettings = typeof value === 'string' ? JSON.parse(value) : value;
+    settings.saveButtonHoverOnly = updatedSettings?.saveButtonHoverOnly ?? false;
+    settings.openButtonHoverOnly = updatedSettings?.openButtonHoverOnly ?? true;
+
+    document.querySelectorAll('.tweet-saver--save-tweet-button').forEach(button => {
+      setButtonHoverOnly(button, settings.saveButtonHoverOnly);
+    });
+    document.querySelectorAll('.tweet-saver--open-tweet-button').forEach(button => {
+      setButtonHoverOnly(button, settings.openButtonHoverOnly);
+    });
+  } catch (error) {
+    console.error('Error updating button visibility settings:', error);
+  }
+});
 
 
 /////// Initialization ///////
@@ -1117,7 +1145,15 @@ const initializeOptions = async () => {
     addSaveButtonsToTweets();
 
     // Set up post detection
-    setupPostDetection();
+    if (settings.saveAllViewedPosts) {
+      ViewedHistoryTracking.migrateLegacy().catch(error => console.error('Unable to import previous viewed history:', error));
+      ViewedHistoryTracking.start({
+        onView: async post => {
+          const result = await ViewedHistoryTracking.send('historyWrite', { post });
+          if (result.added) await incrementScrollCount();
+        }
+      });
+    }
 
     // Create scroll counter if enabled
     if (settings.showScrollCounter) {
@@ -1268,13 +1304,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           method: 'updateIcon',
           enabled: enableExtension
         });
-        if (!value) {
-          document.querySelectorAll('.tweet-saver--button-container, .tweet-saver--open-tweet-button').forEach(container => {
-            container.remove();
-          });
-        } else {
-          addSaveButtonsToTweets();
-        }
+        addSaveButtonsToTweets();
         break;
 
       case 'debugMode':
@@ -1337,15 +1367,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     // Save updated arrays to storage
     saveDataToStorage(savedUrls, savedTweets);
-  } else if (message.method === 'getRecentViewedPosts') {
-    // Handle request for recent viewed posts
-    viewedPostsManager.getRecentPosts(message.limit || 50)
-      .then(posts => sendResponse(posts))
-      .catch(error => {
-        if (settings?.debugMode) console.error('Error getting recent posts:', error);
-        sendResponse([]);
-      });
-    return true; // Keep the message channel open for async response
   } else if (message.method === 'getScrollCount') {
     // Handle request for scroll count
     sendResponse({ scrollCount });
@@ -1477,272 +1498,3 @@ const toggleScrollCounter = () => {
     }
   }
 };
-
-class ViewedPostsManager {
-  constructor() {
-    this.db = null;
-    this.initialized = false;
-  }
-
-  async init() {
-    if (this.initialized) return;
-
-    try {
-      this.db = await this.openDatabase();
-      this.initialized = true;
-      if (settings?.debugMode) console.log('ViewedPostsManager initialized');
-    } catch (error) {
-      if (settings?.debugMode) console.error('Error initializing ViewedPostsManager:', error);
-    }
-  }
-
-  openDatabase() {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open(VIEWED_POSTS_CONFIG.DB_NAME, 1);
-
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve(request.result);
-
-      request.onupgradeneeded = (event) => {
-        const db = event.target.result;
-        if (!db.objectStoreNames.contains(VIEWED_POSTS_CONFIG.STORE_NAME)) {
-          const store = db.createObjectStore(VIEWED_POSTS_CONFIG.STORE_NAME, { keyPath: 'statusId' });
-          store.createIndex('timestamp', 'timestamp', { unique: false });
-        }
-      };
-    });
-  }
-
-  async addViewedPost(tweetElement) {
-    if (!this.initialized) await this.init();
-
-    try {
-      const statusId = getStatusId(getTweetUrl(tweetElement));
-      if (!statusId) return;
-
-      const username = tweetElement.querySelector('[data-testid="User-Name"]')?.innerText.split('\n')[0];
-      const text = tweetElement.querySelector('[data-testid="tweetText"]')?.innerText || '';
-      const textPreview = text.length > 100 ? text.substring(0, 97) + '...' : text;
-
-      const post = {
-        statusId,
-        url: getTweetUrl(tweetElement),
-        username,
-        textPreview,
-        timestamp: Date.now()
-      };
-
-      const transaction = this.db.transaction([VIEWED_POSTS_CONFIG.STORE_NAME], 'readwrite');
-      const store = transaction.objectStore(VIEWED_POSTS_CONFIG.STORE_NAME);
-
-      // Check if this post was already viewed (to avoid double counting)
-      const existingPost = await new Promise((resolve, reject) => {
-        const request = store.get(statusId);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-
-      // Save the post and wait for the request to complete
-      await new Promise((resolve, reject) => {
-        const request = store.put(post);
-        request.onsuccess = () => resolve();
-        request.onerror = () => reject(request.error);
-      });
-
-      await this.cleanupIfNeeded();
-
-      // Increment scroll count only if this is a new post
-      if (!existingPost) {
-        await incrementScrollCount();
-      }
-
-      if (settings?.debugMode) console.log('Viewed post added:', post);
-    } catch (error) {
-      if (settings?.debugMode) console.error('Error adding viewed post:', error);
-    }
-  }
-
-  async cleanupIfNeeded() {
-    try {
-      const count = await this.getCount();
-      if (count < VIEWED_POSTS_CONFIG.CLEANUP_THRESHOLD) return;
-
-      const transaction = this.db.transaction([VIEWED_POSTS_CONFIG.STORE_NAME], 'readwrite');
-      const store = transaction.objectStore(VIEWED_POSTS_CONFIG.STORE_NAME);
-      const index = store.index('timestamp');
-
-      // Get all entries
-      const entries = await new Promise((resolve, reject) => {
-        const request = index.getAll();
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-
-      // Sort by timestamp
-      entries.sort((a, b) => a.timestamp - b.timestamp);
-
-      // Remove oldest entries until we're under the max
-      const entriesToRemove = entries.slice(0, entries.length - VIEWED_POSTS_CONFIG.MAX_ENTRIES);
-      for (const entry of entriesToRemove) {
-        await store.delete(entry.statusId);
-      }
-
-      // Remove entries older than MAX_AGE_DAYS
-      const cutoffTime = Date.now() - (VIEWED_POSTS_CONFIG.MAX_AGE_DAYS * 24 * 60 * 60 * 1000);
-      const oldEntries = entries.filter(entry => entry.timestamp < cutoffTime);
-      for (const entry of oldEntries) {
-        await store.delete(entry.statusId);
-      }
-
-      if (settings?.debugMode) {
-        console.log('Cleanup completed:', {
-          removed: entriesToRemove.length + oldEntries.length,
-          remaining: await this.getCount()
-        });
-      }
-    } catch (error) {
-      if (settings?.debugMode) console.error('Error during cleanup:', error);
-    }
-  }
-
-  async getCount() {
-    const transaction = this.db.transaction([VIEWED_POSTS_CONFIG.STORE_NAME], 'readonly');
-    const store = transaction.objectStore(VIEWED_POSTS_CONFIG.STORE_NAME);
-    return new Promise((resolve, reject) => {
-      const request = store.count();
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-  }
-
-  async getRecentPosts(limit = 50) {
-    if (!this.initialized) await this.init();
-
-    try {
-      const transaction = this.db.transaction([VIEWED_POSTS_CONFIG.STORE_NAME], 'readonly');
-      const store = transaction.objectStore(VIEWED_POSTS_CONFIG.STORE_NAME);
-      const index = store.index('timestamp');
-
-      return new Promise((resolve, reject) => {
-        const request = index.openCursor(null, 'prev');
-        const posts = [];
-
-        request.onsuccess = (event) => {
-          const cursor = event.target.result;
-          if (cursor && posts.length < limit) {
-            posts.push(cursor.value);
-            cursor.continue();
-          } else {
-            resolve(posts);
-          }
-        };
-
-        request.onerror = () => reject(request.error);
-      });
-    } catch (error) {
-      if (settings?.debugMode) console.error('Error getting recent posts:', error);
-      return [];
-    }
-  }
-}
-
-// Create a singleton instance
-const viewedPostsManager = new ViewedPostsManager();
-
-// Simplify the setupPostDetection function
-const setupPostDetection = () => {
-  try {
-    // Only set up detection if the feature is enabled
-    if (!settings.saveAllViewedPosts) {
-      if (settings?.debugMode) console.log('[Post Detection] Post detection is disabled in settings');
-      return;
-    }
-
-    if (settings?.debugMode) console.log('[Post Detection] Setting up post detection');
-
-    // Helper function to validate tweet
-    const isValidTweet = (tweetElement) => {
-      const hasUserName = tweetElement.querySelector('[data-testid="User-Name"]');
-      const hasTweetText = tweetElement.querySelector('[data-testid="tweetText"]');
-      
-      if (!hasUserName || !hasTweetText) {
-        if (settings?.debugMode) {
-          console.log('[Post Detection] Skipping invalid tweet:', {
-            hasUserName: !!hasUserName,
-            hasTweetText: !!hasTweetText
-          });
-        }
-        return false;
-      }
-      return true;
-    };
-
-    // Create intersection observer
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          const tweetElement = entry.target;
-          
-          // Skip if already processed
-          if (tweetElement.dataset.viewed === 'true') return;
-          
-          // Validate tweet before processing
-          if (!isValidTweet(tweetElement)) return;
-          
-          // Mark as viewed and save
-          tweetElement.dataset.viewed = 'true';
-          viewedPostsManager.addViewedPost(tweetElement);
-          
-          if (settings?.debugMode) {
-            console.log('[Post Detection] Post viewed:', {
-              url: getTweetUrl(tweetElement),
-              timestamp: new Date().toISOString(),
-              hasUserName: !!tweetElement.querySelector('[data-testid="User-Name"]'),
-              hasTweetText: !!tweetElement.querySelector('[data-testid="tweetText"]')
-            });
-          }
-        }
-      });
-    }, {
-      threshold: 0.5,
-      rootMargin: '50px'
-    });
-
-    // Function to observe new tweets
-    const observeTweets = () => {
-      const tweets = document.querySelectorAll('article[data-testid="tweet"]:not([data-viewed])');
-      tweets.forEach(tweet => {
-        // Only observe if it's a valid tweet
-        if (isValidTweet(tweet)) {
-          observer.observe(tweet);
-        }
-      });
-    };
-
-    // Initial observation
-    observeTweets();
-
-    // Set up mutation observer to detect new tweets
-    const mutationObserver = new MutationObserver(() => observeTweets());
-
-    // Start observing the main content area
-    const mainContent = document.querySelector('main');
-    if (mainContent) {
-      mutationObserver.observe(mainContent, {
-        childList: true,
-        subtree: true
-      });
-    }
-
-    // Clean up function
-    return () => {
-      observer.disconnect();
-      mutationObserver.disconnect();
-    };
-  } catch (error) {
-    if (settings?.debugMode) console.error('[Post Detection] Error:', error);
-  }
-};
-
-
-``
