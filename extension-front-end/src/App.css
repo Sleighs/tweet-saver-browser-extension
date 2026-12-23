@@ -100,9 +100,6 @@
   font-weight: 700;
   color: #ffffff;
   margin: 0;
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
   text-align: center;
 }
 
@@ -173,7 +170,7 @@
 .open-in-tab-button {
   background: rgb(21, 32, 43, 0);
   border: 1px solid rgba(255, 255, 255, 0);
-  color: var(--text-color, #0f1419);
+  color: #ffffff;
   opacity:.8;
   padding: 4px 12px 5px 18px;
   border-radius: 9999px;
@@ -191,7 +188,7 @@
 .open-in-tab-button:hover {
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.0);
-  color: var(--text-color, #0f1419);
+  color: #ffffff;
   opacity: 1;
 }
 
@@ -504,6 +501,8 @@
     width: 100%;
     justify-content: space-between;
     min-width: unset;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .extension-toggle {

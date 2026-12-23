@@ -42,21 +42,49 @@ export function createHistoryStore(indexedDB) {
       clearRequest.onsuccess = () => {
         const clearedAt = clearRequest.result || 0;
         const importPosts = () => {
+          const byId = new Map();
           for (const post of posts) {
             if (!post || !/^\d+$/.test(post.statusId) || !Number.isFinite(post.timestamp) || post.timestamp <= clearedAt) continue;
-            const request = store.get(post.statusId);
+            if (!byId.has(post.statusId)) byId.set(post.statusId, []);
+            byId.get(post.statusId).push(post);
+          }
+          for (const [statusId, entries] of byId) {
+            const request = store.get(statusId);
             request.onsuccess = () => {
-              const previous = request.result;
+              let previous = request.result;
               if (!previous) added++;
-              const newer = !previous || post.timestamp >= previous.timestamp;
-              store.put({
-                ...previous,
-                ...post,
-                ...(newer ? {} : { timestamp: previous.timestamp, url: previous.url }),
-                username: (newer ? post.username || previous?.username : previous?.username || post.username) || '',
-                textPreview: (newer ? post.textPreview || previous?.textPreview : previous?.textPreview || post.textPreview) || '',
-                isReply: post.isReply === true || previous?.isReply === true ? true : null
-              });
+              for (const post of entries) {
+                const newer = !previous || post.timestamp >= previous.timestamp;
+                const choose = key => (newer ? post[key] || previous?.[key] : previous?.[key] || post[key]) || '';
+                const currentMedia = Array.isArray(post.mediaItems) ? post.mediaItems : [];
+                const previousMedia = Array.isArray(previous?.mediaItems) ? previous.mediaItems : [];
+                const currentMetrics = post.metrics || {};
+                const previousMetrics = previous?.metrics || {};
+                const interactions = [...new Set([
+                  ...(Array.isArray(previous?.interactions) ? previous.interactions : []),
+                  ...(Array.isArray(post.interactions) ? post.interactions : [])
+                ].filter(value => typeof value === 'string'))];
+                previous = {
+                  ...previous,
+                  ...post,
+                  ...(newer ? {} : { timestamp: previous.timestamp, url: previous.url }),
+                  username: choose('username'),
+                  handle: choose('handle'),
+                  time: choose('time'),
+                  profileImageUrl: choose('profileImageUrl'),
+                  text: choose('text'),
+                  textPreview: choose('textPreview'),
+                  mediaItems: currentMedia.length > previousMedia.length || (newer && currentMedia.length === previousMedia.length)
+                    ? currentMedia : previousMedia,
+                  metrics: Object.fromEntries(['replies', 'retweets', 'likes', 'views'].map(key => [
+                    key, (newer ? currentMetrics[key] || previousMetrics[key] : previousMetrics[key] || currentMetrics[key]) || ''
+                  ])),
+                  interactions,
+                  isReply: post.isReply === true || previous?.isReply === true ? true : null,
+                  threadId: (newer ? post.threadId || previous?.threadId : previous?.threadId || post.threadId) || null
+                };
+              }
+              store.put(previous);
             };
           }
           if (migrationOrigin) meta.put(true, `migrated:${migrationOrigin}`);
@@ -107,6 +135,18 @@ export function createHistoryStore(indexedDB) {
     });
   }
 
+  async function remove(statusId) {
+    if (typeof statusId !== 'string' || !/^\d+$/.test(statusId)) throw new Error('Invalid history status ID');
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(POSTS, 'readwrite');
+      tx.objectStore(POSTS).delete(statusId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('History removal aborted'));
+    });
+  }
+
   async function needsMigration(origin) {
     const db = await open();
     return new Promise((resolve, reject) => {
@@ -118,5 +158,5 @@ export function createHistoryStore(indexedDB) {
     });
   }
 
-  return { write, list, clear, needsMigration };
+  return { write, list, clear, remove, needsMigration };
 }

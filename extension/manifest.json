@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "X Post Saver",
-  "version": "1.0.28",
+  "version": "1.0.3",
   "description": "An easy way to save posts on X",
   "action": {
     "default_icon": {
@@ -67,7 +67,10 @@
     }
   ],
   "permissions": [
-    "storage", "activeTab", "tabs"
+    "storage", "activeTab", "tabs", "sidePanel"
   ],
+  "side_panel": {
+    "default_path": "dist/index.html?sidepanel"
+  },
   "options_page": "dist/index.html"
 }

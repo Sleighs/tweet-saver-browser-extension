@@ -240,7 +240,7 @@ const getSavedData = async () => {
     // Get data from both chrome storage and localStorage
     const [chromeData, localStorageData] = await Promise.all([
       Promise.all([
-        chrome.storage.local.get(['tweetUrls', 'tweets', STORAGE_KEYS.SCROLL_COUNT]),
+        chrome.storage.local.get(['tweetUrls', 'tweets', 'removedSavedPosts', STORAGE_KEYS.SCROLL_COUNT]),
         chrome.storage.sync.get(['tweetUrls', 'tweets', STORAGE_KEYS.SCROLL_COUNT])
       ]),
       Promise.resolve({
@@ -260,8 +260,10 @@ const getSavedData = async () => {
       ...JSON.parse(localData.tweetUrls || '[]'),
       ...JSON.parse(syncData.tweetUrls || '[]')
     ];
-    const storageTweets = JSON.parse(localStorageData.tweets || '[]');
-    const storageUrls = JSON.parse(localStorageData.urls || '[]');
+    const removed = new Set(Array.isArray(localData.removedSavedPosts) ? localData.removedSavedPosts : []);
+    const notRemoved = url => !removed.has(getStatusId(url) || url);
+    const storageTweets = JSON.parse(localStorageData.tweets || '[]').filter(tweet => notRemoved(tweet.url));
+    const storageUrls = JSON.parse(localStorageData.urls || '[]').filter(notRemoved);
 
     // Load scroll count from storage (use the highest value if found in both)
     const localScrollCount = parseInt(localData[STORAGE_KEYS.SCROLL_COUNT] || '0', 10);
@@ -1096,7 +1098,23 @@ const initializeOptions = async () => {
   }
 };
 
+let savedDataVersion = 0;
 chrome.storage.onChanged.addListener((changes, areaName) => {
+  if ((areaName === 'local' || areaName === 'sync') && (changes.tweets || changes.tweetUrls)) {
+    const version = ++savedDataVersion;
+    Promise.all([
+      chrome.storage.local.get(['tweets', 'tweetUrls']),
+      chrome.storage.sync.get(['tweets', 'tweetUrls'])
+    ]).then(([local, sync]) => {
+      if (version !== savedDataVersion) return;
+      const tweets = [...JSON.parse(local.tweets || '[]'), ...JSON.parse(sync.tweets || '[]')];
+      savedTweets = Array.from(new Map(tweets.map(tweet => [getStatusId(tweet.url) || tweet.url, tweet])).values());
+      savedUrls = [...new Set([...JSON.parse(local.tweetUrls || '[]'), ...JSON.parse(sync.tweetUrls || '[]')])];
+      localStorage.setItem('tweet-saver--tweets', JSON.stringify(savedTweets));
+      localStorage.setItem('tweet-saver--backup', JSON.stringify(savedTweets));
+      localStorage.setItem('tweet-saver--urls', JSON.stringify(savedUrls));
+    }).catch(error => console.error('Error updating saved posts:', error));
+  }
   if (areaName !== 'local' || !changes.settings) return;
 
   try {
@@ -1146,13 +1164,22 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 
     // Set up post detection
     if (settings.saveAllViewedPosts) {
-      ViewedHistoryTracking.migrateLegacy().catch(error => console.error('Unable to import previous viewed history:', error));
-      ViewedHistoryTracking.start({
+      let migrationStarted = false;
+      ViewedHistoryTracking.startManaged({
+        storage: chrome.storage,
+        onStart: () => {
+          if (migrationStarted) return;
+          migrationStarted = true;
+          ViewedHistoryTracking.migrateLegacy().catch(error => {
+            migrationStarted = false;
+            console.error('Unable to import previous viewed history:', error);
+          });
+        },
         onView: async post => {
           const result = await ViewedHistoryTracking.send('historyWrite', { post });
           if (result.added) await incrementScrollCount();
         }
-      });
+      }).catch(error => console.error('Unable to start viewed history tracking:', error));
     }
 
     // Create scroll counter if enabled

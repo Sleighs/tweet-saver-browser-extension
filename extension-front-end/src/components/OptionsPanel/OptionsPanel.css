@@ -97,6 +97,7 @@
   padding-bottom: 1px;
   display: flex;
   flex-direction: row;
+  flex-wrap: wrap;
   gap: 20px;
   width: 95%;
   margin: auto;
@@ -189,6 +190,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 0.5rem;
   font-weight: 500;
   font-size: 1rem;

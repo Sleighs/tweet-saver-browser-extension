@@ -1,0 +1,44 @@
+.selection-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 20px;
+  color: var(--text-color, #0f1419);
+  font-size: 13px;
+}
+
+.selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.selection-controls button {
+  align-self: flex-start;
+  border: 1px solid var(--border-color, #cfd9de);
+  border-radius: 20px;
+  background: var(--background-color, #fff);
+  color: var(--text-color, #0f1419);
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.selection-controls button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.selection-controls button:focus-visible,
+.tweet-selection input:focus-visible {
+  outline: 2px solid var(--primary-color, #1d9bf0);
+  outline-offset: 2px;
+}
+
+.tweet-selection {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--text-color, #0f1419);
+}

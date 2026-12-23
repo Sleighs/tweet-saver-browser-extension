@@ -55,7 +55,10 @@ const AppContent = () => {
   const [savedTweets, setSavedTweets] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [panelError, setPanelError] = useState('');
+  const [windowId, setWindowId] = useState(null);
   const isPopup = new URLSearchParams(window.location.search).has('popup');
+  const isSidePanel = new URLSearchParams(window.location.search).has('sidepanel');
 
   const loadTweets = async () => {
     try {
@@ -126,18 +129,50 @@ const AppContent = () => {
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    const handleStorageChange = (changes, area) => {
+      if ((area === 'local' || area === 'sync') && changes.tweets) {
+        loadTweets();
+      }
+    };
+    chrome.storage?.onChanged?.addListener(handleStorageChange);
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      chrome.storage?.onChanged?.removeListener(handleStorageChange);
     };
   }, []);
 
+  useEffect(() => {
+    if (isSidePanel || !chrome.sidePanel?.open || !chrome.windows?.getCurrent) return;
+    let active = true;
+    const updateWindow = () => {
+      chrome.windows.getCurrent().then(currentWindow => {
+        if (active) setWindowId(currentWindow.id ?? null);
+      }).catch(err => {
+        console.error('Error finding the current window:', err);
+        if (active) setWindowId(null);
+      });
+    };
+    updateWindow();
+    window.addEventListener('focus', updateWindow);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', updateWindow);
+    };
+  }, [isSidePanel]);
+
   const handleDeleteTweet = async (tweet) => {
     try {
+      const statusId = tweet.statusId || tweet.url?.match(/\/status\/(\d+)/)?.[1];
+      const matches = item => {
+        const url = typeof item === 'string' ? item : item.url;
+        const id = typeof item === 'string' ? null : item.statusId;
+        return url === tweet.url || (statusId && (id || url?.match(/\/status\/(\d+)/)?.[1]) === statusId);
+      };
       // Get current tweets and URLs from both storages
       const [localData, syncData] = await Promise.all([
-        chrome.storage.local.get(['tweets', 'tweetUrls']),
+        chrome.storage.local.get(['tweets', 'tweetUrls', 'removedSavedPosts']),
         chrome.storage.sync.get(['tweets', 'tweetUrls'])
       ]);
 
@@ -148,24 +183,34 @@ const AppContent = () => {
       const syncUrls = syncData.tweetUrls ? JSON.parse(syncData.tweetUrls) : [];
 
       // Remove tweet from both arrays
-      const updatedLocalTweets = localTweets.filter(t => t.url !== tweet.url);
-      const updatedSyncTweets = syncTweets.filter(t => t.url !== tweet.url);
+      const updatedLocalTweets = localTweets.filter(t => !matches(t));
+      const updatedSyncTweets = syncTweets.filter(t => !matches(t));
 
       // Remove URL from both arrays
-      const updatedLocalUrls = localUrls.filter(url => url !== tweet.url);
-      const updatedSyncUrls = syncUrls.filter(url => url !== tweet.url);
+      const updatedLocalUrls = localUrls.filter(url => !matches(url));
+      const updatedSyncUrls = syncUrls.filter(url => !matches(url));
+      const removedSavedPosts = Array.isArray(localData.removedSavedPosts) ? localData.removedSavedPosts : [];
+      const removedKey = statusId || tweet.url;
+
+      const legacyTweets = JSON.parse(localStorage.getItem('tweet-saver--tweets') || '[]');
+      const legacyUrls = JSON.parse(localStorage.getItem('tweet-saver--urls') || '[]');
+      localStorage.setItem('tweet-saver--tweets', JSON.stringify(legacyTweets.filter(t => !matches(t))));
+      localStorage.setItem('tweet-saver--urls', JSON.stringify(legacyUrls.filter(url => !matches(url))));
 
       // Save back to both storages
-      await Promise.all([
+      const results = await Promise.allSettled([
         chrome.storage.local.set({
           tweets: JSON.stringify(updatedLocalTweets),
-          tweetUrls: JSON.stringify(updatedLocalUrls)
+          tweetUrls: JSON.stringify(updatedLocalUrls),
+          removedSavedPosts: [...new Set([...removedSavedPosts, removedKey])]
         }),
         chrome.storage.sync.set({
           tweets: JSON.stringify(updatedSyncTweets),
           tweetUrls: JSON.stringify(updatedSyncUrls)
         })
       ]);
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) throw failure.reason;
 
       // Update the UI with combined remaining tweets
       const allTweets = [...updatedLocalTweets, ...updatedSyncTweets];
@@ -181,6 +226,8 @@ const AppContent = () => {
       } else {
         setError('Failed to delete tweet. Please try again.');
       }
+      await loadTweets();
+      throw err;
     }
   };
 
@@ -201,6 +248,29 @@ const AppContent = () => {
       if (isPopup) {
         window.close();
       }
+    }
+  };
+
+  const handleOpenSidePanel = () => {
+    if (!chrome.sidePanel?.open || !chrome.windows?.getCurrent) {
+      setPanelError('Side panel is unavailable in this browser. Use Chrome with side panel support.');
+      return;
+    }
+    if (windowId === null) {
+      setPanelError('Unable to find the current window. Please try again.');
+      return;
+    }
+    setPanelError('');
+    try {
+      chrome.sidePanel.open({ windowId }).then(() => {
+        if (isPopup) window.close();
+      }).catch(err => {
+        console.error('Error opening side panel:', err);
+        setPanelError('Could not open the side panel. Please try again or use Open in Tab.');
+      });
+    } catch (err) {
+      console.error('Error opening side panel:', err);
+      setPanelError('Could not open the side panel. Please try again or use Open in Tab.');
     }
   };
 
@@ -263,6 +333,11 @@ const AppContent = () => {
         <div className="header-content">
           <h1 className="header-brand-title">X Post Saver</h1>
           <div className="header-controls">
+            {!isSidePanel && (
+              <button className="open-in-tab-button" onClick={handleOpenSidePanel}>
+                Open Side Panel
+              </button>
+            )}
             {isPopup && ( 
               <button className="open-in-tab-button" onClick={handleOpenInTab}>
                 Open in Tab<span className="open-in-tab-icon">🔎</span> 
@@ -300,6 +375,7 @@ const AppContent = () => {
         </nav>
       </header>
 
+      {panelError && <div className="error-message" role="alert">{panelError}</div>}
       {(error && (activeTab !== 'about')) && (
         <div className="error-message">
           {error}

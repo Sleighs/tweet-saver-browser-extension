@@ -2,8 +2,9 @@ import { useState } from 'react';
 import PropTypes from 'prop-types';
 import './TweetCard.css';
 
-const TweetCard = ({ tweet, onDelete, onRefresh, settings }) => {
+const TweetCard = ({ tweet, onDelete, onRefresh, settings, isHistory = false, selection, children }) => {
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [failedProfileUrl, setFailedProfileUrl] = useState(null);
 
   const handleRefresh = async () => {
     try {
@@ -47,7 +48,9 @@ const TweetCard = ({ tweet, onDelete, onRefresh, settings }) => {
     replies,
     views,
     savedAt,
-    storageType
+    storageType,
+    viewedAt,
+    metrics
   } = tweet;
 
   const formatNumber = (num) => {
@@ -169,15 +172,26 @@ const TweetCard = ({ tweet, onDelete, onRefresh, settings }) => {
 
   return (
     <div className="tweet-card">
+      {selection && (
+        <label className="tweet-selection">
+          <input type="checkbox" checked={selection.checked} disabled={selection.disabled} onChange={selection.onChange} aria-label={`Select post by ${username}, ${url}`} />
+          Select
+        </label>
+      )}
       <div className="tweet-card-header">
         <div className="tweet-user-info">
-          {profileImageUrl && (
+          {profileImageUrl && (!isHistory || failedProfileUrl !== profileImageUrl) ? (
             <img 
               src={profileImageUrl} 
               alt={username} 
               className="tweet-profile-image"
+              onError={isHistory ? () => setFailedProfileUrl(profileImageUrl) : undefined}
             />
-          )}
+          ) : isHistory ? (
+            <div className="tweet-profile-image tweet-profile-placeholder" aria-hidden="true">
+              {username?.trim().charAt(0).toUpperCase() || '?'}
+            </div>
+          ) : null}
           <div className="tweet-user-text">
             <span className="tweet-username">{username}</span>
             <span className="tweet-handle">{handle}</span>
@@ -194,14 +208,21 @@ const TweetCard = ({ tweet, onDelete, onRefresh, settings }) => {
               {storageType === 'sync' ? 'Synced' : 'Local'}
             </div>
           )}
-          <button 
-            className="tweet-action-button primary"
-            onClick={() => window.open(url, '_blank')}
-            title="View on Twitter"
-          >
-            <ExternalLinkIcon />
-            View
-          </button>
+          {isHistory ? (
+            <a className="tweet-action-button primary" href={url} target="_blank" rel="noopener noreferrer" title="View on X">
+              <ExternalLinkIcon />
+              View
+            </a>
+          ) : (
+            <button
+              className="tweet-action-button primary"
+              onClick={() => window.open(url, '_blank')}
+              title="View on Twitter"
+            >
+              <ExternalLinkIcon />
+              View
+            </button>
+          )}
           {/* <button 
             className={`tweet-action-button refresh ${isRefreshing ? 'loading' : ''}`}
             onClick={handleRefresh}
@@ -211,13 +232,15 @@ const TweetCard = ({ tweet, onDelete, onRefresh, settings }) => {
             <RefreshIcon />
             {isRefreshing ? 'Updating' : 'Update'}
           </button> */}
-          <button 
-            onClick={() => handleDelete(tweet)} 
-            className="delete-button"
-            title="Delete tweet"
-          >
-            <DeleteIcon />
-          </button>
+          {!isHistory && (
+            <button
+              onClick={() => handleDelete(tweet)}
+              className="delete-button"
+              title="Delete tweet"
+            >
+              <DeleteIcon />
+            </button>
+          )}
         </div>
       </div>
 
@@ -259,18 +282,38 @@ const TweetCard = ({ tweet, onDelete, onRefresh, settings }) => {
       </div>
 
       <div className="tweet-footer">
-        <div className="tweet-metrics">
-          <span title="Replies">💬 {formatNumber(replies)}</span>
-          <span title="Retweets">🔄 {formatNumber(retweets)}</span>
-          <span title="Likes">❤️ {formatNumber(likes)}</span>
-          {views && <span title="Views">👁️ {formatNumber(views)}</span>}
-        </div>
-        <div className="tweet-time">
-          <span title={`Tweet time: ${formatFullDate(time)}\nSaved: ${formatFullDate(savedAt)}`}>
-            {formatDate(time)} · Saved {formatDate(savedAt)}
-          </span>
-        </div>
+        {isHistory ? (
+          <>
+            {metrics && Object.values(metrics).some(Boolean) && (
+              <div className="tweet-metrics">
+                {metrics.replies && <span title="Replies">💬 {metrics.replies}</span>}
+                {metrics.retweets && <span title="Retweets">🔄 {metrics.retweets}</span>}
+                {metrics.likes && <span title="Likes">❤️ {metrics.likes}</span>}
+                {metrics.views && <span title="Views">👁️ {metrics.views}</span>}
+              </div>
+            )}
+            <div className="tweet-time">
+              {time && <span title={`Post time: ${formatFullDate(time)}`}>{formatDate(time)} · </span>}
+              {Number.isFinite(viewedAt) ? `Viewed ${formatFullDate(viewedAt)}` : 'Unknown view time'}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="tweet-metrics">
+              <span title="Replies">💬 {formatNumber(replies)}</span>
+              <span title="Retweets">🔄 {formatNumber(retweets)}</span>
+              <span title="Likes">❤️ {formatNumber(likes)}</span>
+              {views && <span title="Views">👁️ {formatNumber(views)}</span>}
+            </div>
+            <div className="tweet-time">
+              <span title={`Tweet time: ${formatFullDate(time)}\nSaved: ${formatFullDate(savedAt)}`}>
+                {formatDate(time)} · Saved {formatDate(savedAt)}
+              </span>
+            </div>
+          </>
+        )}
       </div>
+      {children}
     </div>
   );
 };
@@ -295,10 +338,24 @@ TweetCard.propTypes = {
     replies: PropTypes.string,
     views: PropTypes.string,
     savedAt: PropTypes.string,
-    storageType: PropTypes.oneOf(['local', 'sync']).isRequired
+    storageType: PropTypes.oneOf(['local', 'sync']).isRequired,
+    viewedAt: PropTypes.number,
+    metrics: PropTypes.shape({
+      replies: PropTypes.string,
+      retweets: PropTypes.string,
+      likes: PropTypes.string,
+      views: PropTypes.string
+    })
   }).isRequired,
-  onDelete: PropTypes.func.isRequired,
+  onDelete: PropTypes.func,
   onRefresh: PropTypes.func,
+  isHistory: PropTypes.bool,
+  selection: PropTypes.shape({
+    checked: PropTypes.bool.isRequired,
+    disabled: PropTypes.bool,
+    onChange: PropTypes.func.isRequired
+  }),
+  children: PropTypes.node,
   settings: PropTypes.shape({
     showStorageIndicator: PropTypes.bool
   })

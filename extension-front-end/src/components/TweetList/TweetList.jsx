@@ -1,8 +1,12 @@
 import { useState, useMemo, useEffect } from 'react';
 import PropTypes from 'prop-types';
 import TweetCard from '../TweetCard/TweetCard';
+import Selection, { useSelection } from '../Selection/Selection';
+import { bookmarkPost } from '../Selection/bookmark';
 import { sampleData } from '../../scripts/sampleData';
 import './TweetList.css';
+
+const tweetKey = tweet => tweet.statusId || tweet.url?.match(/\/status\/(\d+)/)?.[1] || tweet.url;
 
 const TweetList = ({ tweets, onDeleteTweet, onRefresh, settings = {} }) => {
   const [allTweets, setAllTweets] = useState([]);
@@ -12,6 +16,7 @@ const TweetList = ({ tweets, onDeleteTweet, onRefresh, settings = {} }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUser, setSelectedUser] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const selection = useSelection();
 
   // Function to get tweets from all storage sources
   const getAllTweets = async () => {
@@ -50,7 +55,7 @@ const TweetList = ({ tweets, onDeleteTweet, onRefresh, settings = {} }) => {
       const uniqueTweets = Array.from(
         new Map(
           allTweets.map(tweet => {
-            const key = tweet.statusId || tweet.url;
+            const key = tweetKey(tweet);
             return [key, tweet];
           })
         ).values()
@@ -284,14 +289,26 @@ const TweetList = ({ tweets, onDeleteTweet, onRefresh, settings = {} }) => {
         Showing {filteredAndSortedTweets.length} of {allTweets.length} posts
       </div>
 
+      <Selection
+        selection={selection}
+        visible={filteredAndSortedTweets.map(tweet => [tweetKey(tweet), tweet])}
+        onRemove={async tweet => { await onDeleteTweet(tweet); await getAllTweets(); }}
+        onBookmark={bookmarkPost}
+        removeDescription="Saved entries will be removed."
+      />
       <div className="tweets-container">
         {filteredAndSortedTweets.map(tweet => (
           <TweetCard
-            key={tweet.url}
+            key={tweetKey(tweet)}
             tweet={tweet}
             onDelete={onDeleteTweet}
             onRefresh={onRefresh}
             settings={settings}
+            selection={selection.active ? {
+              checked: selection.selected.has(tweetKey(tweet)),
+              disabled: selection.busy,
+              onChange: () => selection.toggle(tweetKey(tweet), tweet)
+            } : undefined}
           />
         ))}
       </div>

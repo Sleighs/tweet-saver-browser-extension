@@ -6,6 +6,7 @@ import { SettingsProvider } from './contexts/SettingsContext';
 import { NotificationProvider } from './contexts/NotificationContext.jsx';
 
 document.documentElement.classList.toggle('popup', new URLSearchParams(window.location.search).has('popup'));
+document.documentElement.classList.toggle('side-panel', new URLSearchParams(window.location.search).has('sidepanel'));
 
 // Error Boundary Component
 class ErrorBoundary extends React.Component {

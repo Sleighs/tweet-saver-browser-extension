@@ -163,13 +163,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const methods = {
     historyList: () => historyStore.list(),
     historyClear: () => historyStore.clear(),
+    historyRemove: () => historyStore.remove(message.statusId),
     historyWrite: () => historyStore.write([message.post]),
     historyMigrationNeeded: () => historyStore.needsMigration(message.origin),
     historyMigrate: () => historyStore.write(message.posts, message.origin)
   };
   if (Object.prototype.hasOwnProperty.call(methods, message.method)) {
     methods[message.method]()
-      .then(result => sendResponse({ ok: true, result }))
+      .then(result => {
+        sendResponse({ ok: true, result });
+        if (['historyWrite', 'historyMigrate', 'historyClear', 'historyRemove'].includes(message.method)) {
+          chrome.runtime.sendMessage({ method: 'historyChanged' }, () => {
+            const error = chrome.runtime.lastError;
+            if (error && !error.message.includes('Receiving end does not exist')) {
+              console.error('Unable to notify history views:', error.message);
+            }
+          });
+        }
+      })
       .catch(error => {
         console.error('Viewed history operation failed:', error);
         sendResponse({ ok: false, error: error.message });
